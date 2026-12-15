@@ -13,144 +13,319 @@ import { Point2, Vec2 } from '@js-draw/math';
 import untilNextAnimationFrame from '../../util/untilNextAnimationFrame';
 
 enum StabilizerType {
-	IntertialStabilizer,
+	AdaptiveSmoothing,
 }
 
-interface InputStabilizerOptions {
-	kind: StabilizerType.IntertialStabilizer;
+export interface InputStabilizerOptions {
+	kind: StabilizerType.AdaptiveSmoothing;
 
-	mass: number;
-	springConstant: number;
-	frictionCoefficient: number;
+	// Maximum distance, in screen pixels, that the stabilized point may trail the pointer.
+	maxLagPx: number;
 
-	maxPointDist: number;
+	// At normal writing speeds, the time by which the stabilized point may follow the
+	// pointer. Slow input uses minLagPx instead.
+	maxLagMs: number;
 
-	// Minimum cosine similarity between the velocity vector and the displacement to
-	// the stroke endpoint to connect them.
-	minSimilarityToFinalize: number;
+	// Distance budget available for smoothing very slow input. During slow movement this
+	// permits stronger smoothing without a large spatial gap.
+	minLagPx: number;
 
-	// Fraction of how much should be inertia based and how much should be
-	// moving in the direction of the pointer.
-	inertiaFraction: number;
+	// Time after the last pointer update at which a stationary pointer's stroke has
+	// caught up completely.
+	settleTimeMs: number;
 
-	// In addition to friction, decreases the velocity by this fraction at each
-	// time step.
-	velocityDecayFactor: number;
+	// Window over which pointer speed is measured. Net displacement over this window
+	// suppresses back-and-forth tremor.
+	speedWindowMs: number;
+
+	// Time constants for the adaptive low-pass filter. Low-speed input uses the larger
+	// value (more smoothing); fast input approaches the smaller value to reduce lag.
+	maxSmoothingMs: number;
+	minSmoothingMs: number;
+
+	// Time constant used to smooth changes to the distance budget.
+	budgetSmoothingMs: number;
 }
 
-const defaultOptions: InputStabilizerOptions = {
-	kind: StabilizerType.IntertialStabilizer,
+export const defaultInputStabilizerOptions: InputStabilizerOptions = {
+	kind: StabilizerType.AdaptiveSmoothing,
 
-	mass: 0.4, // kg
-	springConstant: 100.0, // N/m
-	frictionCoefficient: 0.28,
-
-	maxPointDist: 10, // screen units
-
-	inertiaFraction: 0.75,
-
-	minSimilarityToFinalize: 0.0,
-	velocityDecayFactor: 0.1,
+	maxLagPx: 6,
+	maxLagMs: 16,
+	minLagPx: 2,
+	settleTimeMs: 100,
+	speedWindowMs: 80,
+	maxSmoothingMs: 80,
+	minSmoothingMs: 10,
+	budgetSmoothingMs: 80,
 };
 
-// Stabilizes input for a single cursor
-class StylusInputStabilizer {
-	private runLoop: boolean = true;
-	private lastUpdateTime: number = 0;
-	private targetInterval: number;
-	private velocity: Vec2 = Vec2.zero;
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
-	private strokePoint: Point2;
-	private targetPoint: Point2;
+const smoothstep = (value: number) => {
+	const t = clamp(value, 0, 1);
+	return t * t * (3 - 2 * t);
+};
+
+interface TargetSample {
+	point: Point2;
+	time: number;
+}
+
+export interface FollowerUpdate {
+	point: Point2;
+	changed: boolean;
+}
+
+interface FollowerResult extends FollowerUpdate {
+	allowedLag: number;
+}
+
+/**
+ * Smooths a point toward a target with an adaptive first-order filter.
+ *
+ * At low speeds the filter has a long time constant, which removes tremor. As speed
+ * increases the time constant decreases so intentional motion is not followed by a
+ * large gap. The filter gain is raised whenever necessary to keep the output inside
+ * its distance budget, giving a hard lag bound without switching dynamics.
+ *
+ * This has no dependency on animation frames or the system clock. Times are passed in
+ * explicitly so that the movement can be tested deterministically.
+ *
+ * @internal
+ */
+export class BoundedLagFollower {
+	private position: Point2;
+	private target: Point2;
+
+	private lastUpdateTime: number;
+	private lastTargetChangeTime: number;
+
+	private samples: TargetSample[] = [];
+	private hasMoved = false;
+	private currentMovingLag: number;
 
 	public constructor(
-		// The initial starting point of the pointer.
 		start: Point2,
-
-		// Emits a pointer motion event, returns true if the event was handled.
-		private updatePointer: (screenPoint: Point2, timeStamp: number) => boolean,
-
 		private readonly options: InputStabilizerOptions,
+		startTime: number,
 	) {
-		this.strokePoint = start;
-		this.targetPoint = start;
-		this.targetInterval = 10; // ms
-		void this.loop();
+		this.position = start;
+		this.target = start;
+		this.lastUpdateTime = startTime;
+		this.lastTargetChangeTime = startTime;
+		this.currentMovingLag = options.minLagPx;
+		this.samples.push({ point: start, time: startTime });
 	}
 
-	private async loop() {
-		this.lastUpdateTime = performance.now();
-		while (this.runLoop) {
-			this.update(false);
-			await untilNextAnimationFrame();
+	public setTarget(point: Point2, time: number) {
+		if (point.eq(this.target)) {
+			return;
+		}
+
+		this.target = point;
+		this.hasMoved = true;
+		this.lastTargetChangeTime = time;
+
+		// Keep enough history to measure speed and remove samples that can no longer
+		// contribute to the speed estimate.
+		const historyDuration = Math.max(this.options.speedWindowMs * 2, 100);
+		this.samples.push({ point, time });
+		while (this.samples.length > 2 && time - this.samples[0].time > historyDuration) {
+			this.samples.shift();
 		}
 	}
 
+	public getPosition() {
+		return this.position;
+	}
+
+	public getTarget() {
+		return this.target;
+	}
+
+	public needsUpdate() {
+		return !this.position.eq(this.target);
+	}
+
+	/**
+	 * Advances the follower to `time`. Calling this more than once with the same time
+	 * still applies the lag constraint to the current position.
+	 */
+	public update(time: number): FollowerResult {
+		const previousPosition = this.position;
+		const deltaTimeMs = Math.max(0, time - this.lastUpdateTime);
+
+		if (!this.hasMoved) {
+			return { point: this.position, changed: false, allowedLag: 0 };
+		}
+
+		this.lastUpdateTime = time;
+		const motion = this.getPointerMotion(time);
+		const allowedLag = this.getAllowedLag(time, deltaTimeMs, motion.speed);
+
+		if (allowedLag <= 0) {
+			this.position = this.target;
+		} else {
+			const distance = this.position.distanceTo(this.target);
+			if (distance > 0) {
+				// A longer time constant means more smoothing. The spatial budget raises
+				// the gain whenever needed so the time constant cannot create a gap larger
+				// than allowed.
+				const smoothingTime = clamp(
+					allowedLag / Math.max(motion.speed, 1e-6),
+					this.options.minSmoothingMs,
+					this.options.maxSmoothingMs,
+				);
+				const smoothingGain = 1 - Math.exp(-deltaTimeMs / Math.max(0.1, smoothingTime));
+
+				// Move at least far enough to remain within the hard distance budget. This
+				// changes the filter gain continuously rather than projecting the position.
+				const minimumGain = Math.max(0, 1 - allowedLag / distance);
+				const gain = Math.max(smoothingGain, minimumGain);
+
+				this.position = Vec2.of(
+					this.position.x + (this.target.x - this.position.x) * gain,
+					this.position.y + (this.target.y - this.position.y) * gain,
+				);
+			}
+		}
+
+		return {
+			point: this.position,
+			changed: !this.position.eq(previousPosition),
+			allowedLag,
+		};
+	}
+
+	/** Connects the stroke directly to its target, without waiting for it to settle. */
+	public finish(time: number): FollowerUpdate {
+		const previousPosition = this.position;
+		this.position = this.target;
+		this.lastUpdateTime = Math.max(this.lastUpdateTime, time);
+		this.hasMoved = false;
+
+		return {
+			point: this.position,
+			changed: !this.position.eq(previousPosition),
+		};
+	}
+
+	private getAllowedLag(time: number, deltaTimeMs: number, speed: number): number {
+		const desiredMovingLag = clamp(
+			speed * this.options.maxLagMs,
+			this.options.minLagPx,
+			this.options.maxLagPx,
+		);
+
+		// Smooth the speed-dependent part of the budget so speed estimation noise does
+		// not make the amount of smoothing jump between updates.
+		if (deltaTimeMs > 0) {
+			const smoothing = 1 - Math.exp(-deltaTimeMs / Math.max(1, this.options.budgetSmoothingMs));
+			this.currentMovingLag += (desiredMovingLag - this.currentMovingLag) * smoothing;
+		} else {
+			this.currentMovingLag = desiredMovingLag;
+		}
+
+		// Use a smoothstep so shrinking starts gently and ends at exactly zero. A
+		// stationary pointer then catches up completely within settleTimeMs.
+		const timeSinceTargetChange = Math.max(0, time - this.lastTargetChangeTime);
+		const settleFraction =
+			1 - smoothstep(timeSinceTargetChange / Math.max(1, this.options.settleTimeMs));
+
+		return this.currentMovingLag * Math.max(0, settleFraction);
+	}
+
+	private getPointerMotion(time: number): { speed: number; direction: Point2 } {
+		const stationary = { speed: 0, direction: Vec2.zero };
+		const latest = this.samples[this.samples.length - 1];
+		if (!latest || time - latest.time > this.options.speedWindowMs) {
+			// No recent pointer samples: the pointer has stopped.
+			return stationary;
+		}
+
+		// Use net displacement over a window instead of consecutive samples. Small
+		// back-and-forth tremor cancels, while sustained movement still has a large
+		// displacement. This is deliberately slower than a velocity derivative: it is
+		// used to choose smoothing strength, not to predict the next position.
+		const windowStart = latest.time - this.options.speedWindowMs;
+		let reference = this.samples[0];
+		for (const sample of this.samples) {
+			reference = sample;
+			if (sample.time >= windowStart) {
+				break;
+			}
+		}
+
+		const elapsed = latest.time - reference.time;
+		const displacementX = latest.point.x - reference.point.x;
+		const displacementY = latest.point.y - reference.point.y;
+		const displacement = Math.hypot(displacementX, displacementY);
+		if (elapsed <= 0 || displacement <= 0) {
+			return stationary;
+		}
+
+		return {
+			speed: displacement / elapsed,
+			direction: Vec2.of(displacementX / displacement, displacementY / displacement),
+		};
+	}
+}
+
+// Stabilizes input for a single cursor. This owns the animation-frame scheduling; the
+// movement itself is handled by BoundedLagFollower.
+class StylusInputStabilizer {
+	private runLoop = true;
+	private loopRunning = false;
+	private readonly follower: BoundedLagFollower;
+	private lastEmittedPoint: Point2;
+
+	public constructor(
+		start: Point2,
+		// Emits a pointer motion event, returns true if the event was handled.
+		private updatePointer: (screenPoint: Point2, timeStamp: number) => boolean,
+		options: InputStabilizerOptions,
+	) {
+		this.lastEmittedPoint = start;
+		this.follower = new BoundedLagFollower(start, options, performance.now());
+	}
+
 	public setTarget(point: Point2) {
-		this.targetPoint = point;
+		this.follower.setTarget(point, performance.now());
+		this.ensureLoop();
 	}
 
-	private getNextVelocity(deltaTimeMs: number) {
-		const toTarget = this.targetPoint.minus(this.strokePoint);
-
-		const springForce = toTarget.times(this.options.springConstant);
-
-		const gravityAccel = 10;
-		const normalForceMagnitude = this.options.mass * gravityAccel;
-		const frictionForce = this.velocity
-			.normalizedOrZero()
-			.times(-this.options.frictionCoefficient * normalForceMagnitude);
-		const acceleration = springForce.plus(frictionForce).times(1 / this.options.mass);
-
-		const decayFactor = this.options.velocityDecayFactor;
-		const springVelocity = this.velocity
-			.times(1 - decayFactor)
-			.plus(acceleration.times(deltaTimeMs / 1000));
-
-		// An alternate velocity that goes directly towards the target.
-		const toTargetVelocity = toTarget.normalizedOrZero().times(springVelocity.length());
-
-		return toTargetVelocity.lerp(springVelocity, this.options.inertiaFraction);
+	private ensureLoop() {
+		if (this.runLoop && !this.loopRunning && this.follower.needsUpdate()) {
+			this.loopRunning = true;
+			void this.loop();
+		}
 	}
 
-	public update(force: boolean): boolean {
-		const nowTime = performance.now();
-		const deltaTime = nowTime - this.lastUpdateTime;
-
-		const reachedTarget = this.strokePoint.eq(this.targetPoint);
-
-		if (deltaTime > this.targetInterval || force) {
-			if (!reachedTarget) {
-				let velocity: Vec2;
-				let deltaX: Vec2;
-				let parts = 1;
-
-				do {
-					velocity = this.getNextVelocity(deltaTime / parts);
-					deltaX = velocity.times(deltaTime / 1000);
-
-					parts++;
-				} while (deltaX.magnitude() > this.options.maxPointDist && parts < 10);
-
-				for (let i = 0; i < parts; i++) {
-					this.velocity = this.getNextVelocity(deltaTime / parts);
-					deltaX = this.velocity.times(deltaTime / 1000);
-					this.strokePoint = this.strokePoint.plus(deltaX);
-
-					// Allows the last updatePointer to be returned.
-					if (i < parts - 1) {
-						this.updatePointer(this.strokePoint, nowTime);
-					}
+	private async loop() {
+		try {
+			while (this.runLoop && this.follower.needsUpdate()) {
+				await untilNextAnimationFrame();
+				if (!this.runLoop) {
+					break;
 				}
+				this.update();
 			}
+		} finally {
+			this.loopRunning = false;
+		}
+	}
 
-			// Even if we have reached the target, ensure that lastUpdateTime is updated
-			// (prevent large deltaTime).
-			this.lastUpdateTime = nowTime;
+	// Produces at most one anchor point per animation frame. Pointer events only update
+	// the target, so input arriving at a higher rate than the display cannot create
+	// extra, irregularly sampled points in the stroke.
+	public update(): boolean {
+		const now = performance.now();
+		const result = this.follower.update(now);
 
-			if (force || !reachedTarget) {
-				return this.updatePointer(this.strokePoint, nowTime);
-			}
+		if (result.changed && !result.point.eq(this.lastEmittedPoint)) {
+			this.lastEmittedPoint = result.point;
+			return this.updatePointer(result.point, now);
 		}
 
 		return false;
@@ -160,10 +335,10 @@ class StylusInputStabilizer {
 	public finish() {
 		this.runLoop = false;
 
-		const toTarget = this.targetPoint.minus(this.strokePoint);
-		if (this.velocity.dot(toTarget) > this.options.minSimilarityToFinalize) {
-			// Connect the stroke to its end point
-			this.updatePointer(this.targetPoint, performance.now());
+		const result = this.follower.finish(performance.now());
+		if (result.changed || !result.point.eq(this.lastEmittedPoint)) {
+			this.lastEmittedPoint = result.point;
+			this.updatePointer(result.point, performance.now());
 		}
 	}
 
@@ -178,7 +353,7 @@ export default class InputStabilizer extends InputMapper {
 
 	public constructor(
 		private viewport: Viewport,
-		private readonly options: InputStabilizerOptions = defaultOptions,
+		private readonly options: InputStabilizerOptions = defaultInputStabilizerOptions,
 	) {
 		super();
 	}
@@ -202,7 +377,9 @@ export default class InputStabilizer extends InputMapper {
 		this.stabilizer.setTarget(event.current.screenPos);
 
 		if (event.kind === InputEvtType.PointerMoveEvt) {
-			return this.stabilizer.update(true);
+			// The animation-frame loop generates the smoothed point. Returning true keeps
+			// the original move from being delivered without smoothing.
+			return true;
 		} else if (event.kind === InputEvtType.PointerUpEvt) {
 			this.stabilizer.finish();
 			return this.emit(event);

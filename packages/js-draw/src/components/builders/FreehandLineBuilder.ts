@@ -17,10 +17,12 @@ import makeShapeFitAutocorrect from './autocorrect/makeShapeFitAutocorrect';
  */
 export const makeFreehandLineBuilder: ComponentBuilderFactory = makeShapeFitAutocorrect(
 	(initialPoint: StrokeDataPoint, viewport: Viewport) => {
-		// Don't smooth if input is more than ± 3 pixels from the true curve, do smooth if
-		// less than ±1 px from the curve.
-		const maxSmoothingDist = viewport.getSizeOfPixelOnCanvas() * 3;
-		const minSmoothingDist = viewport.getSizeOfPixelOnCanvas();
+		// Allow curves to span many input samples so small hand tremor does not split
+		// the stroke into short curve segments. The fitter prefers to stay within
+		// ±3.5 px at low speed, but can tolerate up to ±20 px during fast strokes
+		// before starting a new curve.
+		const maxSmoothingDist = viewport.getSizeOfPixelOnCanvas() * 20;
+		const minSmoothingDist = viewport.getSizeOfPixelOnCanvas() * 3.5;
 
 		return new FreehandLineBuilder(initialPoint, minSmoothingDist, maxSmoothingDist, viewport);
 	},

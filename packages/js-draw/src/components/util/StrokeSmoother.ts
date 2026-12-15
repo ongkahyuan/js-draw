@@ -13,6 +13,8 @@ export interface Curve {
 
 type OnCurveAddedCallback = (curve: Curve | null) => void;
 
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+
 // Handles stroke smoothing
 export class StrokeSmoother {
 	private isFirstSegment: boolean = true;
@@ -148,11 +150,29 @@ export class StrokeSmoother {
 				return;
 			}
 
+			// Ignore points that are too close to the previous anchor. Dense noisy input
+			// otherwise creates many tiny curve segments and unstable tangents.
+			const minPointSpacing = Math.min(this.lastPoint.width, newPoint.width) / 2;
+			if (this.lastPoint.pos.distanceTo(newPoint.pos) < minPointSpacing) {
+				return;
+			}
+
 			const deltaTimeSeconds = deltaTime / 1000;
 			const velocity = newPoint.pos.minus(this.lastPoint.pos).times(1 / deltaTimeSeconds);
 
-			// TODO: Do we need momentum smoothing? (this.momentum.lerp(velocity, 0.9);)
-			this.momentum = velocity;
+			// Smooth the tangent direction used to place Bézier control points. Using the
+			// last sample's velocity directly transfers input jitter into every curve.
+			if (this.momentum.magnitudeSquared() === 0) {
+				this.momentum = velocity;
+			} else {
+				// At high speed, react more quickly to direction changes so the fitted
+				// curve does not repeatedly reject samples and split into short segments.
+				// Low-speed tangent smoothing stays strong to suppress tremor.
+				const stepLength = this.lastPoint.pos.distanceTo(newPoint.pos);
+				const speedRatio = stepLength / Math.max(1e-10, minPointSpacing);
+				const tangentBlend = clamp(0.1 + speedRatio * 0.035, 0.1, 0.7);
+				this.momentum = this.momentum.lerp(velocity, tangentBlend);
+			}
 		}
 
 		const lastPoint = this.lastPoint ?? newPoint;
@@ -274,13 +294,28 @@ export class StrokeSmoother {
 		// Should we start making a new curve? Check whether all buffer points are within
 		// ±strokeWidth of the curve.
 		const curveMatchesPoints = (curve: QuadraticBezier): boolean => {
+			// High-speed input has samples farther apart and changes direction faster.
+			// Give the fitter more tolerance there so it can keep one curve across the
+			// stroke. At low speed the baseline tolerance remains unchanged.
+			let sampleSpacing = 0;
+			for (let i = 1; i < this.buffer.length; i++) {
+				sampleSpacing += this.buffer[i].distanceTo(this.buffer[i - 1]);
+			}
+			sampleSpacing /= Math.max(1, this.buffer.length - 1);
+			const strokeWidth = Math.max(this.curveStartWidth, this.curveEndWidth, 1e-10);
+			const speedScale = clamp(sampleSpacing / strokeWidth, 1, 4);
 			const minFit = Math.min(
-				Math.max(Math.min(this.curveStartWidth, this.curveEndWidth) / 4, this.minFitAllowed),
+				Math.max(
+					Math.min(this.curveStartWidth, this.curveEndWidth) / 4,
+					this.minFitAllowed * speedScale,
+				),
 				this.maxFitAllowed,
 			);
 
-			// The sum of distances greater than minFit must not exceed this:
-			const maxNonMatchingDistSum = minFit;
+			// Permit several moderately outlying samples before ending a curve. Requiring
+			// the total excess to stay below one minFit caused noisy input to start a new
+			// curve almost immediately.
+			const maxNonMatchingDistSum = minFit * (1.5 + (speedScale - 1) * 0.5);
 
 			// Sum of distances greater than minFit.
 			let nonMatchingDistSum = 0;
