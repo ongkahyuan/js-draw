@@ -26,6 +26,50 @@ window.ResizeObserver ??= class {
 	public unobserve() {}
 };
 
+// jsdom doesn't support IntersectionObserver. Mock it, reporting observed elements
+// as immediately intersecting.
+window.IntersectionObserver ??= class {
+	public readonly root: Element | Document | null;
+	public readonly rootMargin: string;
+	public readonly thresholds: readonly number[];
+
+	public constructor(
+		private readonly callback: IntersectionObserverCallback,
+		options: IntersectionObserverInit = {},
+	) {
+		this.root = options.root ?? null;
+		this.rootMargin = options.rootMargin ?? '0px';
+		this.thresholds = Array.isArray(options.threshold)
+			? options.threshold
+			: [options.threshold ?? 0];
+	}
+
+	public observe(target: Element) {
+		this.callback(
+			[
+				{
+					target,
+					isIntersecting: true,
+					intersectionRatio: 1,
+					boundingClientRect: target.getBoundingClientRect(),
+					intersectionRect: target.getBoundingClientRect(),
+					rootBounds: null,
+					time: 0,
+				},
+			],
+			this as unknown as IntersectionObserver,
+		);
+	}
+
+	public unobserve(_target: Element) {}
+
+	public disconnect() {}
+
+	public takeRecords(): IntersectionObserverEntry[] {
+		return [];
+	}
+} as unknown as typeof IntersectionObserver;
+
 // jsdom doesn't support PointerEvent.
 // See https://github.com/jsdom/jsdom/pull/2666#issuecomment-691216178
 // and https://developer.mozilla.org/en-US/docs/Web/API/PointerEvent/PointerEvent

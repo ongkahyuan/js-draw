@@ -1,0 +1,520 @@
+.pdf-insert-dialog-container {
+	> dialog.pdf-insert-dialog {
+		background-color: var(--background-color-1);
+		color: var(--foreground-color-1);
+		border: none;
+		outline: none;
+		padding: 0;
+		border-radius: 8px;
+		box-shadow: 0 0 2px var(--shadow-color);
+		width: min(96vw, 900px);
+		max-width: 900px;
+		max-height: 90vh;
+		overflow: hidden;
+
+		&::backdrop {
+			backdrop-filter: blur(5px);
+			-webkit-backdrop-filter: blur(5px);
+			background-color: var(--background-color-transparent);
+		}
+
+		[hidden] {
+			display: none !important;
+		}
+	}
+}
+
+.pdf-insert-dialog .pdf-insert-content {
+	display: flex;
+	flex-direction: column;
+	max-height: 90vh;
+	min-height: 0;
+	box-sizing: border-box;
+
+	button {
+		background-color: var(--background-color-2);
+		color: var(--foreground-color-2);
+		border: none;
+		border-radius: 6px;
+		box-shadow: 0 0 2px var(--shadow-color);
+		cursor: pointer;
+		padding: 6px 12px;
+		font: inherit;
+
+		&:disabled {
+			opacity: 0.5;
+			cursor: default;
+		}
+
+		&:not(:disabled):hover {
+			box-shadow: 0 2px 4px var(--shadow-color);
+		}
+	}
+
+	.pdf-insert-header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 12px 16px;
+		border-bottom: 1px solid var(--background-color-3);
+
+		h1 {
+			font-size: 1.25em;
+			margin: 0;
+		}
+
+		.pdf-insert-close-button {
+			font-size: 1.4em;
+			line-height: 1;
+			min-width: 2em;
+			padding: 2px 8px;
+		}
+	}
+
+	.pdf-insert-body {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		padding: 12px 16px;
+		min-height: 0;
+		overflow: hidden;
+		flex: 1;
+	}
+
+	.pdf-insert-file-picker {
+		.toolbar--file-input-container.-has-file:not(.-loading) {
+			> label > .toolbar--file-input-description {
+				border-style: solid;
+				border-color: var(--selection-background-color);
+
+				> span {
+					display: none;
+				}
+			}
+
+			.pdf-insert-selected-file {
+				display: flex;
+				flex-direction: column;
+				align-items: center;
+				gap: 3px;
+				max-width: 100%;
+			}
+
+			> label:hover > .toolbar--file-input-description {
+				border-color: var(--foreground-color-1);
+			}
+		}
+
+		.pdf-insert-selected-file {
+			display: none;
+		}
+
+		.pdf-insert-selected-filename {
+			font-weight: bold;
+			overflow-wrap: anywhere;
+			max-width: 100%;
+		}
+
+		.pdf-insert-selected-file-hint {
+			font-size: 0.85em;
+			opacity: 0.8;
+		}
+
+		.toolbar--file-input-container > label {
+			cursor: pointer;
+			display: block;
+		}
+
+		.toolbar--file-input-container > label > .toolbar--file-input-description {
+			background-color: var(--background-color-2);
+			color: var(--foreground-color-2);
+			border: 1px dashed var(--foreground-color-2);
+			border-radius: 6px;
+			padding: 10px;
+			margin-top: 6px;
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			text-align: center;
+
+			> .icon {
+				width: 32px;
+				height: 32px;
+				--icon-color: var(--primary-action-foreground-color);
+			}
+
+			> span {
+				white-space: pre-wrap;
+
+				> b {
+					color: var(--primary-action-foreground-color);
+				}
+			}
+		}
+	}
+
+	.pdf-insert-summary {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+
+		.pdf-insert-summary-info {
+			display: flex;
+			flex-direction: column;
+			gap: 2px;
+			min-width: 0;
+		}
+
+		.pdf-insert-filename {
+			font-weight: bold;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+			max-width: 60vw;
+		}
+
+		.pdf-insert-selected-count {
+			opacity: 0.8;
+			font-size: 0.9em;
+		}
+
+		.pdf-insert-selection-controls {
+			display: flex;
+			gap: 6px;
+		}
+	}
+
+	.pdf-insert-thumbnail-scroll {
+		overflow-y: auto;
+		min-height: 120px;
+		max-height: 38vh;
+		padding: 6px;
+		border: 1px solid var(--background-color-3);
+		border-radius: 6px;
+		background-color: var(--background-color-2);
+	}
+
+	.pdf-insert-page-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+		gap: 10px;
+	}
+
+	.pdf-insert-page {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 4px;
+		padding: 6px;
+		border: 2px solid transparent;
+		border-radius: 6px;
+		background-color: var(--background-color-1);
+		color: var(--foreground-color-1);
+		cursor: pointer;
+		user-select: none;
+
+		&.-selected {
+			border-color: var(--selection-background-color);
+		}
+
+		&.-excluded {
+			opacity: 0.45;
+			filter: grayscale(0.5);
+		}
+
+		.pdf-insert-page-checkbox {
+			position: absolute;
+			top: 8px;
+			left: 8px;
+			z-index: 1;
+		}
+
+		.pdf-insert-page-preview {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			min-height: 100px;
+			overflow: hidden;
+		}
+
+		.pdf-insert-thumbnail,
+		.pdf-insert-thumbnail-placeholder {
+			display: block;
+			width: 100%;
+			height: auto;
+			box-shadow: 0 0 2px var(--shadow-color);
+			background-color: white;
+		}
+
+		.pdf-insert-thumbnail-placeholder {
+			min-height: 100px;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			text-align: center;
+			font-size: 0.75em;
+			color: #555;
+			background-color: var(--background-color-3);
+
+			&.-broken {
+				color: var(--foreground-color-1);
+				background-color: var(--background-color-3);
+			}
+		}
+
+		.pdf-insert-page-info {
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			font-size: 0.8em;
+			text-align: center;
+			gap: 1px;
+		}
+
+		.pdf-insert-page-number {
+			font-weight: bold;
+		}
+
+		.pdf-insert-page-pixels {
+			opacity: 0.8;
+		}
+	}
+
+	.pdf-insert-ppi-controls {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+
+		label {
+			font-weight: bold;
+		}
+
+		.pdf-insert-ppi-input {
+			width: 5em;
+			padding: 4px;
+			background-color: var(--background-color-1);
+			color: var(--foreground-color-1);
+			border: 1px solid var(--foreground-color-2);
+			border-radius: 4px;
+		}
+
+		.pdf-insert-ppi-presets {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 6px;
+
+			.pdf-insert-ppi-preset {
+				box-sizing: border-box;
+				border: 2px solid transparent;
+				font-weight: normal;
+
+				&.-selected {
+					border-color: var(--selection-background-color);
+					background-color: var(--selection-background-color);
+					color: var(--foreground-color-1);
+					font-weight: bold;
+				}
+			}
+		}
+	}
+
+	.pdf-insert-format-controls {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+
+		.pdf-insert-format-label {
+			font-weight: bold;
+		}
+
+		.pdf-insert-format-options {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 8px;
+		}
+
+		.pdf-insert-format-option {
+			position: relative;
+			display: inline-flex;
+			align-items: center;
+			justify-content: center;
+			gap: 8px;
+			min-height: 44px;
+			min-width: 72px;
+			box-sizing: border-box;
+			padding: 8px 16px;
+			border: 2px solid transparent;
+			border-radius: 8px;
+			background-color: var(--background-color-2);
+			color: var(--foreground-color-2);
+			box-shadow: 0 0 2px var(--shadow-color);
+			cursor: pointer;
+			font: inherit;
+			user-select: none;
+			touch-action: manipulation;
+
+			input {
+				width: 18px;
+				height: 18px;
+				margin: 0;
+			}
+
+			&:hover,
+			&:focus-within {
+				box-shadow: 0 2px 4px var(--shadow-color);
+			}
+
+			&:focus-within {
+				outline: 2px solid var(--selection-background-color);
+				outline-offset: 1px;
+			}
+
+			&.-selected {
+				border-color: var(--selection-background-color);
+				font-weight: bold;
+			}
+
+			&.-disabled {
+				opacity: 0.5;
+				cursor: default;
+				box-shadow: none;
+			}
+
+			.pdf-insert-format-tooltip {
+				position: absolute;
+				left: 50%;
+				bottom: calc(100% + 8px);
+				transform: translateX(-50%);
+				z-index: 10;
+				width: max-content;
+				max-width: min(220px, 70vw);
+				padding: 6px 8px;
+				border-radius: 4px;
+				background-color: var(--foreground-color-1);
+				color: var(--background-color-1);
+				box-shadow: 0 2px 6px var(--shadow-color);
+				font-size: 0.85em;
+				font-weight: normal;
+				line-height: 1.25;
+				text-align: center;
+				opacity: 0;
+				visibility: hidden;
+				pointer-events: none;
+				transition:
+					opacity 0.12s ease,
+					visibility 0.12s ease;
+			}
+
+			&:first-child .pdf-insert-format-tooltip {
+				left: 0;
+				transform: none;
+			}
+
+			&:last-child .pdf-insert-format-tooltip {
+				left: auto;
+				right: 0;
+				transform: none;
+			}
+
+			&:hover .pdf-insert-format-tooltip,
+			&:focus-within .pdf-insert-format-tooltip {
+				opacity: 1;
+				visibility: visible;
+			}
+		}
+	}
+
+	.pdf-insert-estimate {
+		font-size: 0.85em;
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		min-height: 0;
+
+		.pdf-insert-total-pixels {
+			font-weight: bold;
+		}
+
+		.pdf-insert-warning {
+			border-left: 3px solid #d97706;
+			padding-left: 6px;
+
+			&:empty {
+				display: none;
+			}
+		}
+
+		.pdf-insert-error {
+			border-left: 3px solid #c62828;
+			padding-left: 6px;
+			color: #c62828;
+
+			.pdf-insert-error-message + .pdf-insert-error-message {
+				margin-top: 4px;
+			}
+		}
+	}
+
+	.pdf-insert-footer {
+		border-top: 1px solid var(--background-color-3);
+		background-color: var(--background-color-2);
+		color: var(--foreground-color-2);
+		padding: 8px 16px 12px;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+
+		.pdf-insert-status-row {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			min-height: 1.4em;
+
+			.pdf-insert-status {
+				flex: 1;
+				font-size: 0.9em;
+			}
+
+			.pdf-insert-progress {
+				width: min(50%, 200px);
+			}
+		}
+
+		.pdf-insert-button-row {
+			display: flex;
+			justify-content: flex-end;
+			gap: 8px;
+
+			.pdf-insert-insert-button {
+				background-color: var(--primary-action-foreground-color);
+				color: white;
+				font-weight: bold;
+			}
+		}
+	}
+}
+
+@media (max-width: 600px) {
+	.pdf-insert-dialog-container > dialog.pdf-insert-dialog {
+		width: 100vw;
+		max-width: 100vw;
+		height: 100vh;
+		max-height: 100vh;
+		border-radius: 0;
+
+		.pdf-insert-content {
+			height: 100vh;
+			max-height: 100vh;
+		}
+
+		.pdf-insert-thumbnail-scroll {
+			max-height: none;
+			flex: 1;
+		}
+	}
+}

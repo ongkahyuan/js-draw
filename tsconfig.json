@@ -22,6 +22,8 @@
 
 		"paths": {
 			"js-draw": ["./packages/js-draw/src/lib.ts"],
+			"@js-draw/pdf-insert": ["./packages/pdf-insert/src/lib.ts"],
+			"@js-draw/pdf-insert/styles": ["./packages/pdf-insert/src/styles.js"],
 			"@js-draw/*": ["./packages/*/src/lib.ts"]
 		}
 	},

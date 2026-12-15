@@ -1,0 +1,9 @@
+{
+	"extends": "../../tsconfig.json",
+	"compilerOptions": {
+		// pdfjs-dist 5.7's declarations reference a newer DOM type (ImageDataArray).
+		"skipLibCheck": true
+	},
+
+	"include": ["src/**/*.ts"]
+}

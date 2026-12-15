@@ -1,0 +1,12 @@
+{
+	"inDirectory": "./src",
+	"outDirectory": "./dist",
+	"scssFiles": ["./src/InsertPdfWidget.scss"],
+	"bundledFiles": [
+		{
+			"name": "jsdrawPdfInsert",
+			"inPath": "./src/bundle.ts",
+			"outPath": "./dist/bundle.js"
+		}
+	]
+}

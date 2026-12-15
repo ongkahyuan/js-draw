@@ -1,0 +1,9 @@
+{
+	"bundledFiles": [
+		{
+			"name": "jsdraw",
+			"inPath": "./example.ts"
+		}
+	],
+	"prebuild": { "scriptPath": "./tools/prebuild.cjs" }
+}

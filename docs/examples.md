@@ -4,6 +4,7 @@
 - [Example of saving and restoring a user's toolbar settings](./examples/example-save-restore-toolbar-state/README.md)
 - [Example collaborative editor](./examples/example-collaborative/README.md)
 - [Example custom tool and toolbar button](./examples/example-custom-tools/README.md)
+- [Example: inserting PDF pages](./examples/example-pdf-insert/README.md)
 - [Source code for the js-draw demo page](./demo/README.md)
 
 # Sample images created with `js-draw`

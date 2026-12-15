@@ -10,3 +10,10 @@ export { default as EraserToolWidget } from './EraserToolWidget';
 
 export { default as InsertImageWidget } from './InsertImageWidget/InsertImageWidget';
 export { default as DocumentPropertiesWidget } from './DocumentPropertiesWidget';
+
+export { default as makeFileInput } from './components/makeFileInput';
+export type {
+	FileInputOptions,
+	ShowCustomFilePickerCallback,
+	CustomFilePickerProps,
+} from './components/makeFileInput';
